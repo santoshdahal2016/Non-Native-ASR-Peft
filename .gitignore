@@ -1,0 +1,287 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environment
+venv/
+env/
+ENV/
+.venv
+venv.bak/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.pydevproject
+.settings/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# PyTorch
+*.pth
+*.pt
+*.pth.tar
+*.ckpt
+
+# NeMo Models and Experiments
+# Ignore .nemo files but keep models/ folder structure
+*.nemo
+models/**
+!models/.gitkeep
+!models/README.md
+!models/
+nemo_experiments/
+nemo_experiments_lora/
+nemo_experiments_peft_lightning/
+experiments/*/nemo_experiments*/
+experiments/*/wandb/
+# NeMo experiment output files
+**/hparams.yaml
+**/cmd-args.log
+**/lightning_logs.txt
+**/nemo_error_log.txt
+**/nemo_log_*.txt
+**/events.out.tfevents.*
+
+# NeMo Framework (if cloned)
+NeMo/
+
+# Datasets
+# Keep folder structure but ignore contents
+data/**
+!data/.gitkeep
+!data/README.md
+!data/
+dataset/**
+!dataset/.gitkeep
+!dataset/README.md
+!dataset/
+# Keep only svarah and timit top-level folder structures
+!dataset/svarah/
+!dataset/svarah/.gitkeep
+!dataset/svarah/README.md
+!dataset/timit/
+!dataset/timit/.gitkeep
+!dataset/timit/README.md
+datasets/**
+!datasets/.gitkeep
+!datasets/README.md
+!datasets/
+# Audio and archive files
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.ogg
+*.zip
+TIMIT.zip
+*.tar
+*.tar.gz
+*.tgz
+
+# Results and Outputs
+interpret_results/
+phoneme_analysis/
+phoneme_alignments/
+*.csv
+*.png
+*.jpg
+*.jpeg
+*.pdf
+*.svg
+*.json
+!requirements.txt
+!package.json
+!*.json.example
+!experiments/*/README.md
+!README.md
+
+# Logs
+*.log
+logs.txt
+UPDATED_logs.txt
+SUMMARY.txt
+*.log.*
+logs/
+cmd-args.log
+lightning_logs.txt
+nemo_error_log.txt
+nemo_log_*.txt
+*.tfevents.*
+events.out.tfevents.*
+
+# Weights & Biases
+wandb/
+.wandb/
+
+# Model Checkpoints and Adapters
+checkpoints/
+*.ckpt
+lora_adapters/
+adapters/
+*.adapter
+experiments/*/lora_adapters/
+
+# Tokenizer files (extracted)
+tokenizer/
+tokenizer.model
+tokenizer.vocab
+vocab.txt
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+Desktop.ini
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+.cache/
+.pytest_cache/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Coverage reports
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
+
+# Profiling
+.prof
+
+# Compiled files
+*.pyc
+*.pyo
+*.pyd
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+.pytest_cache/
+
+# Translations
+*.mo
+*.pot
+
+# Django stuff:
+*.log
+local_settings.py
+db.sqlite3
+
+# Flask stuff:
+instance/
+.webassets-cache
+
+# Scrapy stuff:
+.scrapy
+
+# Sphinx documentation
+docs/_build/
+
+# PyBuilder
+target/
+
+# Celery stuff
+celerybeat-schedule
+celerybeat.pid
+
+# SageMath parsed files
+*.sage.py
+
+# Spyder project settings
+.spyderproject
+.spyproject
+
+# Rope project settings
+.ropeproject
+
+# mkdocs documentation
+/site
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Pyre type checker
+.pyre/
+
+# Project-specific
+# Keep README files but ignore other outputs
+!**/README.md
+!**/*.md
+
+# Experiment outputs
+experiments/*/results/
+experiments/*/outputs/
+experiments/*/checkpoints/
+# All files in experiment output directories
+experiments/*/nemo_experiments*/**
+!experiments/*/nemo_experiments*/README.md

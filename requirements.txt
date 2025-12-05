@@ -1,0 +1,15 @@
+transformers
+evaluate
+joblib
+torch
+soundfile
+openpyxl
+jiwer
+openai-whisper
+nemo_toolkit[all]
+g2p-en
+jellyfish
+pandas
+numpy
+matplotlib
+seaborn
