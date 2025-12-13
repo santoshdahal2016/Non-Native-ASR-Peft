@@ -285,3 +285,5 @@ experiments/*/checkpoints/
 # All files in experiment output directories
 experiments/*/nemo_experiments*/**
 !experiments/*/nemo_experiments*/README.md
+
+mope_lora_experiments

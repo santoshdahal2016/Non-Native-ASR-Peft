@@ -1,0 +1,118 @@
+# MoPE-LoRA (Mixture-of-Phonetic-Experts Low-Rank Adaptation) Configuration
+# =========================================================================
+# This config file contains all parameters for training an ASR model with MoPE-LoRA.
+
+# Model and Data Paths
+# --------------------
+model_path: /home/diyogpu1/experiments/accentedasr/models/stt_en_conformer_ctc_small.nemo
+train_manifest: /mnt/diyo_data/datasets/common_accent/train_manifest.json
+val_manifest:
+  - /mnt/diyo_data/datasets/common_accent/val_manifest.json
+  - /mnt/diyo_data/datasets/librispeechData/manifest/test_clean_manifest.json
+
+# MoPE-LoRA Configuration
+# -----------------------
+mope_lora:
+  # Number of LoRA experts per module
+  num_experts: 4
+  # Number of experts to activate per frame (sparse routing)
+  top_k: 2
+  # Module patterns to apply MoPE-LoRA (supports wildcards and ranges)
+  target_modules:
+    - "*.layers.[1-15].*.linear_v"
+    - "*.layers.[1-15].*.linear_q"
+    - "*.layers.[1-15].*.linear_k"
+  # Module patterns to exclude from MoPE-LoRA
+  exclude_modules: []
+  
+  # LoRA parameters (per expert)
+  lora:
+    rank: 8           # LoRA rank (dimension of low-rank matrices)
+    alpha: 16         # LoRA scaling factor
+    dropout: 0.0      # Dropout rate for LoRA layers
+  
+  # Gating network parameters (IMPROVED)
+  gating:
+    hidden_dim: null    # Hidden dimension (null = input_dim // 2)
+    noise_std: 0.1      # Noise std for exploration during training
+    temperature: 0.5    # Temperature for softmax routing (lower = sharper decisions)
+  
+  # Auxiliary loss weights (IMPROVED - based on Switch Transformer)
+  auxiliary_loss:
+    load_balance_weight: 0.01   # Weight for load balance loss (uniform expert usage)
+    router_z_weight: 0.001      # Weight for router z-loss (numerical stability)
+    diversity_weight: 0.01      # Weight for diversity loss (routing variation)
+    orthogonality_weight: 0.001 # Weight for expert orthogonality (expert differentiation)
+
+# Training Hyperparameters
+# ------------------------
+training:
+  max_epochs: 50
+  batch_size: 16
+  learning_rate: 1e-3           # LoRA typically needs higher LR than full fine-tuning
+  weight_decay: 1e-3
+  warmup_steps: null            # If null, uses warmup_ratio instead
+  warmup_ratio: 0.1             # Fraction of training for warmup
+  min_lr: 5e-6
+  accumulate_grad_batches: 1
+  gradient_clip_val: 0.0        # 0.0 to disable gradient clipping
+
+# Data Configuration
+# ------------------
+data:
+  sample_rate: 16000
+  max_duration: 20.0            # Maximum audio duration in seconds
+  min_duration: 0.1             # Minimum audio duration in seconds
+  num_workers: 8
+  pin_memory: true
+
+# Spec Augmentation
+# -----------------
+spec_augment:
+  freq_masks: 2
+  time_masks: 10
+  freq_width: 27
+  time_width: 0.05
+
+# Hardware Configuration
+# ----------------------
+hardware:
+  devices: -1                   # Number of GPUs (-1 for all available)
+  precision: "32"               # Training precision: "16", "32", or "bf16"
+  num_nodes: 1
+  sync_batchnorm: true
+
+# Output and Checkpointing
+# ------------------------
+output:
+  output_dir: ./mope_lora_experiments
+  experiment_name: mope_lora_conformer_4experts
+  save_top_k: 5                 # Number of best checkpoints to keep
+  monitor_metric: val_wer       # Metric to monitor for checkpointing
+  monitor_mode: min             # "min" or "max"
+  always_save_nemo: true
+  resume: false                 # Resume from existing checkpoint
+
+# Logging
+# -------
+logging:
+  use_wandb: true
+  wandb_project: selective_lora
+  create_tensorboard_logger: true
+  log_every_n_steps: 10
+
+# Trainer Configuration (advanced)
+# --------------------------------
+trainer:
+  val_check_interval: 1.0
+  check_val_every_n_epoch: 1
+  num_sanity_val_steps: 0
+  enable_progress_bar: true
+  benchmark: false
+
+# Test Configuration
+# ------------------
+test:
+  enabled: true
+  test_manifest: /mnt/diyo_data/datasets/librispeechData/manifest/test_clean_manifest.json
+  batch_size: 16

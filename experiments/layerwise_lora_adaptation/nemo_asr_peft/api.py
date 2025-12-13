@@ -249,3 +249,109 @@ def load_adapter(
     
     return model
 
+
+def merge_lora_weights(
+    model: ASRModel,
+    output_path: Optional[Union[str, Path]] = None
+) -> ASRModel:
+    """
+    Merge LoRA adapter weights into the base model weights.
+    
+    This permanently bakes the LoRA adaptations into the base model by computing:
+    W_merged = W_base + (B @ A) * (alpha / rank)
+    
+    After merging, the model can be used without any LoRA/PEFT code.
+    
+    Args:
+        model: Model with LoRA adapters applied (LoRALinear modules).
+        output_path: Optional path to save merged .nemo model.
+    
+    Returns:
+        Model with LoRA weights merged into base linear layers.
+    
+    Example:
+        >>> from nemo_asr_peft import LoRA, merge_lora_weights
+        >>> from nemo.collections.asr.models import ASRModel
+        >>> 
+        >>> # Load and apply LoRA
+        >>> model = ASRModel.restore_from('base_model.nemo')
+        >>> lora = LoRA(target_modules=['*.layers.[6-7].*.linear_v'], dim=8, alpha=16)
+        >>> lora(model)
+        >>> 
+        >>> # Load trained weights from checkpoint
+        >>> checkpoint = torch.load('checkpoint.ckpt')
+        >>> model.load_state_dict(checkpoint['state_dict'], strict=False)
+        >>> 
+        >>> # Merge LoRA into base model
+        >>> merged_model = merge_lora_weights(model, output_path='merged_model.nemo')
+    """
+    from nemo_asr_peft.lora import LoRALinear
+    
+    def merge_single_lora(lora_wrapped: LoRALinear) -> torch.nn.Linear:
+        """Merge a single LoRA layer into its base linear."""
+        base_linear = lora_wrapped.to_wrap
+        adapter = lora_wrapped.adapter
+        
+        # Get weights
+        base_weight = base_linear.weight.data.clone()
+        base_bias = base_linear.bias.data.clone() if base_linear.bias is not None else None
+        
+        # LoRA weights: A is [rank, in_features], B is [out_features, rank]
+        lora_A = adapter.lora_A.weight.data
+        lora_B = adapter.lora_B.weight.data
+        scale = adapter.scale
+        
+        # Merge: W_new = W + B @ A * scale
+        delta = lora_B @ lora_A * scale
+        merged_weight = base_weight + delta
+        
+        # Create merged linear
+        merged = torch.nn.Linear(
+            base_linear.in_features,
+            base_linear.out_features,
+            bias=base_bias is not None
+        )
+        merged.weight.data = merged_weight
+        if base_bias is not None:
+            merged.bias.data = base_bias
+        
+        return merged
+    
+    def merge_recursive(module: torch.nn.Module, prefix: str = "") -> int:
+        """Recursively merge all LoRA modules."""
+        count = 0
+        for name, child in list(module.named_children()):
+            full_name = f"{prefix}.{name}" if prefix else name
+            
+            if isinstance(child, LoRALinear):
+                merged = merge_single_lora(child)
+                merged = merged.to(next(child.parameters()).device)
+                setattr(module, name, merged)
+                logging.info(f"Merged LoRA: {full_name}")
+                count += 1
+            else:
+                count += merge_recursive(child, full_name)
+        return count
+    
+    # Count LoRA modules before merge
+    lora_count_before = sum(1 for m in model.modules() if isinstance(m, LoRALinear))
+    logging.info(f"Found {lora_count_before} LoRA modules to merge")
+    
+    # Merge
+    merged_count = merge_recursive(model)
+    logging.info(f"Merged {merged_count} LoRA layers into base model")
+    
+    # Verify
+    lora_count_after = sum(1 for m in model.modules() if isinstance(m, LoRALinear))
+    if lora_count_after > 0:
+        logging.warning(f"{lora_count_after} LoRA modules remain unmerged!")
+    
+    # Save if path provided
+    if output_path:
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        logging.info(f"Saving merged model to: {output_path}")
+        model.save_to(str(output_path))
+    
+    return model
+

@@ -1,0 +1,46 @@
+# Full Fine-tuning Configuration for NeMo Conformer
+# Usage: python finetune.py --config config.yaml
+
+# Model settings
+model:
+  path: "/home/diyogpu1/experiments/accentedasr/models/stt_en_conformer_ctc_small.nemo"
+  name: "stt_en_conformer_ctc_small"  # Used if path doesn't exist
+
+# Data settings
+data:
+  train_manifest: "/mnt/diyo_data/datasets/common_accent/train_manifest.json"
+  val_manifest: "/mnt/diyo_data/datasets/common_accent/val_manifest.json"
+  sample_rate: 16000
+  num_workers: 4
+  pin_memory: true
+
+# Training settings
+training:
+  batch_size: 16
+  epochs: 50
+  lr: 3e-4  # Aggressive LR for faster learning
+  accumulate_grad_batches: 2  # Effective batch size = 32
+  precision: 16  # Mixed precision for faster training
+
+# Optimizer settings
+optim:
+  warmup_steps: 100  # Shorter warmup
+  min_lr: 1e-5  # Higher minimum LR
+
+# Output settings
+output:
+  dir: "experiments/full_finetuning"
+  save_name: "finetuned_model.nemo"
+
+# Logging settings
+logging:
+  use_wandb: true
+  wandb_project: "selective_lora"
+  experiment_name: "full_finetuning_svarah"
+
+# Trainer settings
+trainer:
+  devices: 1
+  accelerator: "gpu"
+  log_every_n_steps: 10
+  enable_checkpointing: true

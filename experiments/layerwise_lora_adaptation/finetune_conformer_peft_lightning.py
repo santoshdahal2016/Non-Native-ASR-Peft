@@ -4,16 +4,16 @@ Script to finetune NeMo Conformer CTC model using PEFT with Lightning integratio
 
 This script demonstrates how to use PEFT as a Lightning callback, similar to NeMo's LLM PEFT.
 The PEFT transformation is applied automatically when training starts, after checkpoint loading.
-
+# /mnt/diyo_data/datasets/svarah/test_manifest_normalized.json
 Usage:
     python finetune_conformer_peft_lightning.py \
-        --model_path stt_en_conformer_ctc_small.nemo \
-        --train_manifest /mnt/diyo_data/datasets/svarah/test_manifest_normalized.json \
-        --val_manifest /mnt/diyo_data/datasets/svarah/test_manifest_normalized.json \
-        --target_modules "*.layers.[6-8].*.linear_k" "*.layers.[6-8].*.linear_q" "*.layers.[6-8].*.linear_v" \
+        --model_path /home/diyogpu1/experiments/accentedasr/models/stt_en_conformer_ctc_small.nemo \
+        --train_manifest /mnt/diyo_data/datasets/common_accent/train_manifest.json \
+        --val_manifest /mnt/diyo_data/datasets/common_accent/val_manifest.json \
+        --target_modules "*.layers.[1-15].*.linear_k" "*.layers.[1-15].*.linear_q" "*.layers.[1-15].*.linear_v" \
         --lora_rank 16 \
-        --experiment_name "selective_lora_6-8" \
-        --lora_alpha 32 \
+        --experiment_name "selective_lora_1-15" \
+        --lora_alpha 8 \
         --max_epochs 50 \
         --batch_size 16 \
         --learning_rate 1e-3 \
