@@ -54,6 +54,19 @@ from nemo_asr_peft.module_matcher import ModuleMatcher, wildcard_match
 from nemo_asr_peft.peft_base import PEFT, AdapterWrapper
 from nemo_asr_peft.model_transform import ModelTransform
 
+# Minimal MoPEAuxiliaryLoss (stub, no advanced improvements)
+class MoPEAuxiliaryLoss(nn.Module):
+    """
+    Auxiliary loss placeholder for MoPE-LoRA (no advanced improvements).
+    """
+    def __init__(self):
+        super().__init__()
+    def forward(self, mope_modules):
+        """
+        No auxiliary loss (improvements removed).
+        """
+        return torch.tensor(0.0)
+
 
 # =============================================================================
 # Expert LoRA Adapter (Single Expert)
@@ -122,21 +135,13 @@ class ExpertLoRAAdapter(nn.Module):
 
 class GatingNetwork(nn.Module):
     """
-    Improved gating network that routes input frames to experts.
-    
-    Key improvements over basic MoE gating:
-    1. Deeper network with layer normalization for stable training
-    2. Temperature-scaled softmax for sharper routing decisions
-    3. Jitter noise during training for better exploration
-    4. Optional auxiliary input (e.g., acoustic features)
-    
+    Gating network that routes input frames to experts.
     Args:
         input_dim: Input feature dimension.
         num_experts: Number of experts.
         hidden_dim: Hidden dimension for gating MLP (if None, uses input_dim // 2).
         top_k: Number of experts to select per frame.
         noise_std: Standard deviation of noise added during training.
-        temperature: Temperature for softmax (lower = sharper routing).
         use_layer_norm: Whether to use layer normalization.
     """
     
@@ -147,18 +152,17 @@ class GatingNetwork(nn.Module):
         hidden_dim: Optional[int] = None,
         top_k: int = 2,
         noise_std: float = 0.1,
-        temperature: float = 1.0,
+        # temperature argument removed
         use_layer_norm: bool = True,
     ):
         super().__init__()
         self.num_experts = num_experts
         self.top_k = min(top_k, num_experts)
         self.noise_std = noise_std
-        self.temperature = temperature
         
         hidden_dim = hidden_dim or max(input_dim // 2, 64)
         
-        # Improved gating MLP with layer norm for stable training
+        # Gating MLP with layer norm for stable training
         layers = []
         
         # First layer
@@ -179,10 +183,9 @@ class GatingNetwork(nn.Module):
         
         self.gate = nn.Sequential(*layers)
         
-        # Initialize output layer for balanced initial routing with slight diversity
-        nn.init.orthogonal_(self.gate[-1].weight, gain=0.5)
-        # Small bias to break symmetry
-        nn.init.uniform_(self.gate[-1].bias, -0.1, 0.1)
+        # Initialize output layer
+        nn.init.xavier_uniform_(self.gate[-1].weight)
+        nn.init.zeros_(self.gate[-1].bias)
     
     def forward(
         self, 
@@ -204,8 +207,7 @@ class GatingNetwork(nn.Module):
         # Compute logits [batch, seq_len, num_experts]
         logits = self.gate(x)
         
-        # Apply temperature scaling
-        logits = logits / self.temperature
+        # No temperature scaling
         
         # Add jitter noise during training for exploration
         # Use load-balanced noise (more noise for less-used experts)
@@ -527,12 +529,7 @@ class MoPELoRA(PEFT, ModuleMatcher):
     Applies multiple LoRA experts to target modules with a learned gating network
     that routes each audio frame to the most relevant experts.
     
-    Improvements over basic MoE:
-    - Better gating network with temperature scaling
-    - Expert diversity through orthogonal initialization  
-    - Load balance loss from Switch Transformer
-    - Router z-loss for stability
-    - Expert orthogonality loss for differentiation
+
     
     Args:
         target_modules: List of module patterns to apply MoPE-LoRA to.
@@ -577,27 +574,13 @@ class MoPELoRA(PEFT, ModuleMatcher):
     alpha: int = 16
     dropout: float = 0.0
     
-    # Gating network parameters
-    gate_hidden_dim: Optional[int] = None
-    gate_noise_std: float = 0.1
-    gate_temperature: float = 0.5  # Lower = sharper routing decisions
-    
-    # Auxiliary loss weights (tuned defaults)
-    load_balance_weight: float = 0.01
-    router_z_weight: float = 0.001
-    diversity_weight: float = 0.01
-    orthogonality_weight: float = 0.001
+
     
     def __post_init__(self):
         """Initialize parent classes."""
         PEFT.__init__(self)
         self._mope_modules: List[MoPELoRALinear] = []
-        self._auxiliary_loss = MoPEAuxiliaryLoss(
-            load_balance_weight=self.load_balance_weight,
-            router_z_weight=self.router_z_weight,
-            diversity_weight=self.diversity_weight,
-            num_experts=self.num_experts,
-        )
+        self._auxiliary_loss = MoPEAuxiliaryLoss()
     
     def transform(
         self,
@@ -653,10 +636,7 @@ class MoPELoRA(PEFT, ModuleMatcher):
         gate = GatingNetwork(
             input_dim=module.in_features,
             num_experts=self.num_experts,
-            hidden_dim=self.gate_hidden_dim,
             top_k=self.top_k,
-            noise_std=self.gate_noise_std,
-            temperature=self.gate_temperature,
         )
         
         # Move to same device as module
@@ -708,12 +688,6 @@ class MoPELoRA(PEFT, ModuleMatcher):
             Combined auxiliary loss tensor.
         """
         base_loss = self._auxiliary_loss(self._mope_modules)
-        
-        # Add orthogonality loss if weight > 0
-        if self.orthogonality_weight > 0:
-            ortho_loss = self._auxiliary_loss.compute_expert_orthogonality_loss(self._mope_modules)
-            base_loss = base_loss + self.orthogonality_weight * ortho_loss
-        
         return base_loss
     
     def get_routing_stats(self) -> dict:
@@ -925,13 +899,6 @@ def create_mope_lora_from_config(cfg: OmegaConf) -> MoPELoRA:
         dim=lora_cfg.get('rank', 8),
         alpha=lora_cfg.get('alpha', 16),
         dropout=lora_cfg.get('dropout', 0.0),
-        gate_hidden_dim=gating_cfg.get('hidden_dim', None),
-        gate_noise_std=gating_cfg.get('noise_std', 0.1),
-        gate_temperature=gating_cfg.get('temperature', 0.5),
-        load_balance_weight=aux_loss_cfg.get('load_balance_weight', 0.01),
-        router_z_weight=aux_loss_cfg.get('router_z_weight', 0.001),
-        diversity_weight=aux_loss_cfg.get('diversity_weight', 0.01),
-        orthogonality_weight=aux_loss_cfg.get('orthogonality_weight', 0.001),
     )
 
 
@@ -1044,8 +1011,15 @@ def main():
         raise FileNotFoundError(f"Model not found: {cfg.model_path}")
     if not os.path.exists(cfg.train_manifest):
         raise FileNotFoundError(f"Train manifest not found: {cfg.train_manifest}")
-    if cfg.get('val_manifest') and not os.path.exists(cfg.val_manifest):
-        raise FileNotFoundError(f"Val manifest not found: {cfg.val_manifest}")
+    if cfg.get('val_manifest'):
+        val_manifest = cfg.val_manifest
+        if isinstance(val_manifest, (list, tuple)):
+            for vm in val_manifest:
+                if not os.path.exists(vm):
+                    raise FileNotFoundError(f"Val manifest not found: {vm}")
+        else:
+            if not os.path.exists(val_manifest):
+                raise FileNotFoundError(f"Val manifest not found: {val_manifest}")
     
     # Create training config
     training_cfg = create_training_config(cfg)
@@ -1056,10 +1030,7 @@ def main():
     logging.info(f'  Target modules: {cfg.mope_lora.target_modules}')
     logging.info(f'  Num experts: {cfg.mope_lora.num_experts}, Top-k: {cfg.mope_lora.top_k}')
     logging.info(f'  LoRA rank: {cfg.mope_lora.lora.rank}, alpha: {cfg.mope_lora.lora.alpha}')
-    logging.info(f'  Auxiliary loss weights: load_balance={cfg.mope_lora.auxiliary_loss.load_balance_weight}, '
-                 f'router_z={cfg.mope_lora.auxiliary_loss.router_z_weight}, '
-                 f'diversity={cfg.mope_lora.auxiliary_loss.diversity_weight}, '
-                 f'orthogonality={cfg.mope_lora.auxiliary_loss.orthogonality_weight}')
+    # No auxiliary_loss weights to log (basic version)
     
     # Create MoPE-LoRA instance from config
     mope_lora = create_mope_lora_from_config(cfg)

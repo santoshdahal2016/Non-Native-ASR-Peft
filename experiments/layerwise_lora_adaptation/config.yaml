@@ -1,0 +1,73 @@
+model_path: /home/diyogpu1/experiments/accentedasr/models/stt_en_conformer_ctc_small.nemo
+train_manifest: /mnt/diyo_data/datasets/common_accent/train_manifest.json
+val_manifest: /mnt/diyo_data/datasets/common_accent/val_manifest.json
+test_manifest: /mnt/diyo_data/datasets/librispeechData/manifest/test_clean_manifest.json
+
+peft:
+  target_modules:
+    - "*.layers.[1-15].*.linear_q"
+  exclude_modules: []
+  lora_rank: 16
+  lora_alpha: 8
+  lora_dropout: 0.0
+  lora_dropout_position: pre
+
+model:
+  sample_rate: 16000
+  name: Conformer_CTC_PEFT_Lightning_Finetuning
+
+training:
+  max_epochs: 50
+  batch_size: 16
+  learning_rate: 0.001
+  weight_decay: 0.001
+  warmup_steps: null
+  min_lr: 0.000005
+  accumulate_grad_batches: 1
+  gradient_clip_val: 0.0
+  max_duration: 20.0
+  min_duration: 0.1
+  num_workers: 8
+  optimizer:
+    name: adamw
+    betas: [0.9, 0.98]
+  scheduler:
+    name: CosineAnnealing
+    warmup_ratio: 0.1
+  spec_augment:
+    freq_masks: 2
+    time_masks: 10
+    freq_width: 27
+    time_width: 0.05
+
+trainer:
+  num_nodes: 1
+  val_check_interval: 1.0
+  log_every_n_steps: 10
+  enable_progress_bar: true
+  num_sanity_val_steps: 0
+  check_val_every_n_epoch: 1
+  sync_batchnorm: true
+  enable_checkpointing: false
+  logger: false
+  benchmark: false
+
+hardware:
+  devices: -1
+  precision: 32
+
+output:
+  output_dir: ./nemo_experiments_peft_lightning
+  experiment_name: only_q_lora_1_15
+  save_top_k: 5
+  resume: false
+  checkpoint_monitor: val_wer
+  checkpoint_mode: min
+  always_save_nemo: true
+  resume_ignore_no_checkpoint: false
+  create_tensorboard_logger: true
+  create_checkpoint_callback: true
+
+logging:
+  use_wandb: true
+  wandb_project: selective_lora

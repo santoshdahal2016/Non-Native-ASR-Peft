@@ -6,9 +6,7 @@
 # --------------------
 model_path: /home/diyogpu1/experiments/accentedasr/models/stt_en_conformer_ctc_small.nemo
 train_manifest: /mnt/diyo_data/datasets/common_accent/train_manifest.json
-val_manifest:
-  - /mnt/diyo_data/datasets/common_accent/val_manifest.json
-  - /mnt/diyo_data/datasets/librispeechData/manifest/test_clean_manifest.json
+val_manifest: /mnt/diyo_data/datasets/common_accent/val_manifest.json
 
 # MoPE-LoRA Configuration
 # -----------------------
@@ -35,14 +33,6 @@ mope_lora:
   gating:
     hidden_dim: null    # Hidden dimension (null = input_dim // 2)
     noise_std: 0.1      # Noise std for exploration during training
-    temperature: 0.5    # Temperature for softmax routing (lower = sharper decisions)
-  
-  # Auxiliary loss weights (IMPROVED - based on Switch Transformer)
-  auxiliary_loss:
-    load_balance_weight: 0.01   # Weight for load balance loss (uniform expert usage)
-    router_z_weight: 0.001      # Weight for router z-loss (numerical stability)
-    diversity_weight: 0.01      # Weight for diversity loss (routing variation)
-    orthogonality_weight: 0.001 # Weight for expert orthogonality (expert differentiation)
 
 # Training Hyperparameters
 # ------------------------

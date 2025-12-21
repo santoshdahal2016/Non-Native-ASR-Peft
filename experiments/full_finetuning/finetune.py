@@ -63,10 +63,20 @@ def main(cfg):
         "shuffle": False,
         "sample_rate": cfg.data.sample_rate
     }
+    
+    test_ds_config = {
+        "manifest_filepath": cfg.data.test_manifest,
+        "batch_size": cfg.training.batch_size,
+        "num_workers": cfg.data.num_workers,
+        "pin_memory": cfg.data.pin_memory,
+        "shuffle": False,
+        "sample_rate": cfg.data.sample_rate
+    }
 
     # Apply the config changes
     model.setup_training_data(train_data_config=train_ds_config)
     model.setup_validation_data(val_data_config=val_ds_config)
+    model.setup_test_data(test_data_config=test_ds_config)
     
     # Update optimizer settings - must update the full optim config
     model.cfg.optim.lr = cfg.training.lr
@@ -103,7 +113,11 @@ def main(cfg):
     logging.info(f"Config:\n{OmegaConf.to_yaml(cfg)}")
     trainer.fit(model)
     
-    # 5. Save the fine-tuned model
+    # 5. Evaluate on test set and log to wandb
+    logging.info("Evaluating on test set...")
+    trainer.test(model)
+    
+    # 6. Save the fine-tuned model
     os.makedirs(cfg.output.dir, exist_ok=True)
     save_path = os.path.join(cfg.output.dir, cfg.output.save_name)
     model.save_to(save_path)

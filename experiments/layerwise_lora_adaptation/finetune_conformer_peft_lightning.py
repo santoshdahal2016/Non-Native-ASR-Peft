@@ -4,24 +4,28 @@ Script to finetune NeMo Conformer CTC model using PEFT with Lightning integratio
 
 This script demonstrates how to use PEFT as a Lightning callback, similar to NeMo's LLM PEFT.
 The PEFT transformation is applied automatically when training starts, after checkpoint loading.
-# /mnt/diyo_data/datasets/svarah/test_manifest_normalized.json
+
+All configuration is done through config.yaml. The script will automatically load the config.yaml
+file from the same directory.
+
 Usage:
-    python finetune_conformer_peft_lightning.py \
-        --model_path /home/diyogpu1/experiments/accentedasr/models/stt_en_conformer_ctc_small.nemo \
-        --train_manifest /mnt/diyo_data/datasets/common_accent/train_manifest.json \
-        --val_manifest /mnt/diyo_data/datasets/common_accent/val_manifest.json \
-        --target_modules "*.layers.[1-15].*.linear_k" "*.layers.[1-15].*.linear_q" "*.layers.[1-15].*.linear_v" \
-        --lora_rank 16 \
-        --experiment_name "selective_lora_1-15" \
-        --lora_alpha 8 \
-        --max_epochs 50 \
-        --batch_size 16 \
-        --learning_rate 1e-3 \
-        --use_wandb \
-        --wandb_project "selective_lora"
+    python finetune_conformer_peft_lightning.py
+
+Configuration:
+    Edit config.yaml to set:
+    - model_path: Path to the pre-trained .nemo model
+    - train_manifest: Path to training manifest file
+    - val_manifest: Path to validation manifest file
+    - test_manifest: Path to test manifest file (optional)
+    - peft: LoRA configuration (target_modules, lora_rank, lora_alpha, etc.)
+    - training: Training hyperparameters (batch_size, learning_rate, max_epochs, etc.)
+    - hardware: Hardware settings (devices, precision)
+    - output: Output directory and experiment name
+    - logging: Weights & Biases configuration
+
+The script will automatically log test WER to Weights & Biases if enabled.
 """
 
-import argparse
 import os
 import sys
 
@@ -43,30 +47,42 @@ from nemo.utils.trainer_utils import resolve_trainer_cfg
 from nemo_asr_peft import LoRA
 
 
-def create_config(args):
-    """Create a configuration dictionary for finetuning."""
-    config = {
-        'name': 'Conformer_CTC_PEFT_Lightning_Finetuning',
+def main():
+    # Load config from YAML
+    config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.yaml")
+    cfg = OmegaConf.load(config_path)
+
+    # Validate paths
+    if not os.path.exists(cfg.model_path):
+        raise FileNotFoundError(f"Model file not found: {cfg.model_path}")
+    if not os.path.exists(cfg.train_manifest):
+        raise FileNotFoundError(f"Training manifest not found: {cfg.train_manifest}")
+    if cfg.val_manifest and not os.path.exists(cfg.val_manifest):
+        raise FileNotFoundError(f"Validation manifest not found: {cfg.val_manifest}")
+
+    # Build config for NeMo/Lightning
+    nemo_cfg = {
+        'name': cfg.model.name,
         'model': {
-            'sample_rate': 16000,
+            'sample_rate': cfg.model.sample_rate,
             'train_ds': {
-                'manifest_filepath': args.train_manifest,
-                'sample_rate': 16000,
-                'batch_size': args.batch_size,
+                'manifest_filepath': cfg.train_manifest,
+                'sample_rate': cfg.model.sample_rate,
+                'batch_size': cfg.training.batch_size,
                 'shuffle': True,
-                'num_workers': args.num_workers,
+                'num_workers': cfg.training.num_workers,
                 'pin_memory': True,
-                'max_duration': args.max_duration,
-                'min_duration': args.min_duration,
+                'max_duration': cfg.training.max_duration,
+                'min_duration': cfg.training.min_duration,
                 'is_tarred': False,
             },
             'validation_ds': {
-                'manifest_filepath': args.val_manifest if args.val_manifest else args.train_manifest,
-                'sample_rate': 16000,
-                'batch_size': args.batch_size,
+                'manifest_filepath': cfg.val_manifest if cfg.val_manifest else cfg.train_manifest,
+                'sample_rate': cfg.model.sample_rate,
+                'batch_size': cfg.training.batch_size,
                 'shuffle': False,
                 'use_start_end_token': False,
-                'num_workers': args.num_workers,
+                'num_workers': cfg.training.num_workers,
                 'pin_memory': True,
             },
             'tokenizer': {
@@ -74,352 +90,174 @@ def create_config(args):
             },
             'spec_augment': {
                 '_target_': 'nemo.collections.asr.modules.SpectrogramAugmentation',
-                'freq_masks': 2,
-                'time_masks': 10,
-                'freq_width': 27,
-                'time_width': 0.05,
+                'freq_masks': cfg.training.spec_augment.freq_masks,
+                'time_masks': cfg.training.spec_augment.time_masks,
+                'freq_width': cfg.training.spec_augment.freq_width,
+                'time_width': cfg.training.spec_augment.time_width,
             },
             'optim': {
-                'name': 'adamw',
-                'lr': args.learning_rate,
-                'betas': [0.9, 0.98],
-                'weight_decay': args.weight_decay,
+                'name': cfg.training.optimizer.name,
+                'lr': cfg.training.learning_rate,
+                'betas': cfg.training.optimizer.betas,
+                'weight_decay': cfg.training.weight_decay,
                 'sched': {
-                    'name': 'CosineAnnealing',
-                    'warmup_steps': args.warmup_steps if args.warmup_steps is not None else None,
-                    'warmup_ratio': 0.1 if args.warmup_steps is None else None,  # Use ratio if steps not specified
-                    'min_lr': args.min_lr,
+                    'name': cfg.training.scheduler.name,
+                    'warmup_steps': cfg.training.warmup_steps if cfg.training.warmup_steps is not None else None,
+                    'warmup_ratio': cfg.training.scheduler.warmup_ratio if cfg.training.warmup_steps is None else None,
+                    'min_lr': cfg.training.min_lr,
                 }
             }
         },
         'trainer': {
-            'devices': args.devices,
-            'num_nodes': 1,
-            'max_epochs': args.max_epochs,
+            'devices': cfg.hardware.devices,
+            'num_nodes': cfg.trainer.num_nodes,
+            'max_epochs': cfg.training.max_epochs,
             'max_steps': -1,
-            'val_check_interval': 1.0,
+            'val_check_interval': cfg.trainer.val_check_interval,
             'accelerator': 'auto',
             'strategy': {
                 '_target_': 'lightning.pytorch.strategies.DDPStrategy',
                 'gradient_as_bucket_view': True,
-            } if args.devices != 1 else None,
-            'accumulate_grad_batches': args.accumulate_grad_batches,
-            'gradient_clip_val': args.gradient_clip_val,
-            'precision': args.precision,
-            'log_every_n_steps': 10,
-            'enable_progress_bar': True,
-            'num_sanity_val_steps': 0,
-            'check_val_every_n_epoch': 1,
-            'sync_batchnorm': True,
-            'enable_checkpointing': False,
-            'logger': False,
-            'benchmark': False,
+            } if cfg.hardware.devices != 1 else None,
+            'accumulate_grad_batches': cfg.training.accumulate_grad_batches,
+            'gradient_clip_val': cfg.training.gradient_clip_val,
+            'precision': cfg.hardware.precision,
+            'log_every_n_steps': cfg.trainer.log_every_n_steps,
+            'enable_progress_bar': cfg.trainer.enable_progress_bar,
+            'num_sanity_val_steps': cfg.trainer.num_sanity_val_steps,
+            'check_val_every_n_epoch': cfg.trainer.check_val_every_n_epoch,
+            'sync_batchnorm': cfg.trainer.sync_batchnorm,
+            'enable_checkpointing': cfg.trainer.enable_checkpointing,
+            'logger': cfg.trainer.logger,
+            'benchmark': cfg.trainer.benchmark,
         },
         'exp_manager': {
-            'exp_dir': args.output_dir,
-            'name': args.experiment_name,
-            'create_tensorboard_logger': True,
-            'create_checkpoint_callback': True,
+            'exp_dir': cfg.output.output_dir,
+            'name': cfg.output.experiment_name,
+            'create_tensorboard_logger': cfg.output.create_tensorboard_logger,
+            'create_checkpoint_callback': cfg.output.create_checkpoint_callback,
             'checkpoint_callback_params': {
-                'monitor': 'val_wer',
-                'mode': 'min',
-                'save_top_k': args.save_top_k,
-                'always_save_nemo': True,
+                'monitor': cfg.output.checkpoint_monitor,
+                'mode': cfg.output.checkpoint_mode,
+                'save_top_k': cfg.output.save_top_k,
+                'always_save_nemo': cfg.output.always_save_nemo,
             },
-            'resume_if_exists': args.resume,
-            'resume_ignore_no_checkpoint': False,
-            'create_wandb_logger': args.use_wandb,
+            'resume_if_exists': cfg.output.resume,
+            'resume_ignore_no_checkpoint': cfg.output.resume_ignore_no_checkpoint,
+            'create_wandb_logger': cfg.logging.use_wandb,
             'wandb_logger_kwargs': {
-                'name': args.experiment_name,
-                'project': args.wandb_project if args.use_wandb else None,
-            } if args.use_wandb else {},
+                'name': cfg.output.experiment_name,
+                'project': cfg.logging.wandb_project if cfg.logging.use_wandb else None,
+            } if cfg.logging.use_wandb else {},
         }
     }
-    
-    # Remove strategy if single device
-    if config['trainer']['strategy'] is None:
-        del config['trainer']['strategy']
-    
-    return OmegaConf.create(config)
+    if nemo_cfg['trainer']['strategy'] is None:
+        del nemo_cfg['trainer']['strategy']
+    nemo_cfg = OmegaConf.create(nemo_cfg)
 
-
-def main():
-    parser = argparse.ArgumentParser(
-        description='Finetune NeMo Conformer CTC model with PEFT (Lightning callback integration)'
-    )
-    
-    # Model and data paths
-    parser.add_argument(
-        '--model_path',
-        type=str,
-        default='stt_en_conformer_ctc_small.nemo',
-        help='Path to the .nemo model file'
-    )
-    parser.add_argument(
-        '--train_manifest',
-        type=str,
-        required=True,
-        help='Path to training manifest file (JSONL format)'
-    )
-    parser.add_argument(
-        '--val_manifest',
-        type=str,
-        default=None,
-        help='Path to validation manifest file (JSONL format). If not provided, uses train_manifest.'
-    )
-    
-    # PEFT configuration
-    parser.add_argument(
-        '--target_modules',
-        type=str,
-        nargs='+',
-        default=['*.layers.[6-7].*.linear_v'],
-        help='List of module patterns to apply PEFT to. Supports wildcards.'
-    )
-    parser.add_argument(
-        '--exclude_modules',
-        type=str,
-        nargs='+',
-        default=[],
-        help='List of module patterns to exclude from PEFT'
-    )
-    parser.add_argument(
-        '--lora_rank',
-        type=int,
-        default=8,
-        help='LoRA rank (dimension of low-rank matrices)'
-    )
-    parser.add_argument(
-        '--lora_alpha',
-        type=int,
-        default=16,
-        help='LoRA alpha (scaling factor)'
-    )
-    parser.add_argument(
-        '--lora_dropout',
-        type=float,
-        default=0.0,
-        help='Dropout rate for LoRA layers'
-    )
-    parser.add_argument(
-        '--lora_dropout_position',
-        type=str,
-        default='pre',
-        choices=['pre', 'post'],
-        help='Where to apply dropout: before or after LoRA computation'
-    )
-    
-    # Training hyperparameters
-    parser.add_argument(
-        '--max_epochs',
-        type=int,
-        default=50,
-        help='Maximum number of training epochs'
-    )
-    parser.add_argument(
-        '--batch_size',
-        type=int,
-        default=16,
-        help='Batch size for training'
-    )
-    parser.add_argument(
-        '--learning_rate',
-        type=float,
-        default=1e-3,  # Higher default for LoRA (often needs 10x full fine-tuning LR)
-        help='Learning rate (LoRA typically needs 5e-4 to 1e-3, much higher than full fine-tuning)'
-    )
-    parser.add_argument(
-        '--weight_decay',
-        type=float,
-        default=1e-3,
-        help='Weight decay for optimizer'
-    )
-    parser.add_argument(
-        '--warmup_steps',
-        type=int,
-        default=None,
-        help='Number of warmup steps for learning rate scheduler (if None, uses warmup_ratio=0.1)'
-    )
-    parser.add_argument(
-        '--min_lr',
-        type=float,
-        default=5e-6,
-        help='Minimum learning rate'
-    )
-    parser.add_argument(
-        '--accumulate_grad_batches',
-        type=int,
-        default=1,
-        help='Number of batches to accumulate gradients over'
-    )
-    parser.add_argument(
-        '--gradient_clip_val',
-        type=float,
-        default=0.0,
-        help='Gradient clipping value (0.0 to disable)'
-    )
-    
-    # Data configuration
-    parser.add_argument(
-        '--max_duration',
-        type=float,
-        default=20.0,
-        help='Maximum duration of audio samples in seconds'
-    )
-    parser.add_argument(
-        '--min_duration',
-        type=float,
-        default=0.1,
-        help='Minimum duration of audio samples in seconds'
-    )
-    parser.add_argument(
-        '--num_workers',
-        type=int,
-        default=8,
-        help='Number of data loading workers'
-    )
-    
-    # Hardware configuration
-    parser.add_argument(
-        '--devices',
-        type=int,
-        default=-1,
-        help='Number of GPUs to use (-1 for all available)'
-    )
-    parser.add_argument(
-        '--precision',
-        type=str,
-        default='32',
-        choices=['16', '32', 'bf16'],
-        help='Training precision'
-    )
-    
-    # Output configuration
-    parser.add_argument(
-        '--output_dir',
-        type=str,
-        default='./nemo_experiments_peft_lightning',
-        help='Directory to save experiment outputs'
-    )
-    parser.add_argument(
-        '--experiment_name',
-        type=str,
-        default='conformer_peft_lightning',
-        help='Name of the experiment'
-    )
-    parser.add_argument(
-        '--save_top_k',
-        type=int,
-        default=5,
-        help='Number of top checkpoints to save'
-    )
-    parser.add_argument(
-        '--resume',
-        action='store_true',
-        help='Resume training from existing checkpoint if available'
-    )
-    
-    # Logging
-    parser.add_argument(
-        '--use_wandb',
-        action='store_true',
-        help='Use Weights & Biases for logging'
-    )
-    parser.add_argument(
-        '--wandb_project',
-        type=str,
-        default='nemo_asr_peft_lightning',
-        help='Weights & Biases project name'
-    )
-    
-    args = parser.parse_args()
-    
-    # Validate paths
-    if not os.path.exists(args.model_path):
-        raise FileNotFoundError(f"Model file not found: {args.model_path}")
-    if not os.path.exists(args.train_manifest):
-        raise FileNotFoundError(f"Training manifest not found: {args.train_manifest}")
-    if args.val_manifest and not os.path.exists(args.val_manifest):
-        raise FileNotFoundError(f"Validation manifest not found: {args.val_manifest}")
-    
-    # Create configuration
-    cfg = create_config(args)
-    
-    logging.info(f'Configuration:\n{OmegaConf.to_yaml(cfg)}')
+    logging.info(f'Configuration:\n{OmegaConf.to_yaml(nemo_cfg)}')
     logging.info(f'PEFT Configuration (Lightning callback):')
-    logging.info(f'  Target modules: {args.target_modules}')
-    logging.info(f'  LoRA rank: {args.lora_rank}, alpha: {args.lora_alpha}, dropout: {args.lora_dropout}')
-    
+    logging.info(f'  Target modules: {cfg.peft.target_modules}')
+    logging.info(f'  LoRA rank: {cfg.peft.lora_rank}, alpha: {cfg.peft.lora_alpha}, dropout: {cfg.peft.lora_dropout}')
+
     # Create PEFT instance (will be used as Lightning callback)
     lora = LoRA(
-        target_modules=args.target_modules,
-        exclude_modules=args.exclude_modules,
-        dim=args.lora_rank,
-        alpha=args.lora_alpha,
-        dropout=args.lora_dropout,
-        dropout_position=args.lora_dropout_position,
+        target_modules=cfg.peft.target_modules,
+        exclude_modules=cfg.peft.exclude_modules,
+        dim=cfg.peft.lora_rank,
+        alpha=cfg.peft.lora_alpha,
+        dropout=cfg.peft.lora_dropout,
+        dropout_position=cfg.peft.lora_dropout_position,
     )
-    
+
     # Load model
-    logging.info(f'Loading model from: {args.model_path}')
-    asr_model = ASRModel.restore_from(restore_path=args.model_path)
-    
+    logging.info(f'Loading model from: {cfg.model_path}')
+    asr_model = ASRModel.restore_from(restore_path=cfg.model_path)
+
     # CRITICAL FIX: Apply LoRA transformation BEFORE setting up optimizer
-    # This ensures the optimizer only includes LoRA adapter parameters
     logging.info('Applying LoRA transformation to model...')
     lora(asr_model)
     logging.info('Freezing base model parameters...')
     lora.freeze_base_model(asr_model)
-    
+
     # Verify LoRA is applied correctly
     total_params = sum(p.numel() for p in asr_model.parameters())
     trainable_params = sum(p.numel() for p in asr_model.parameters() if p.requires_grad)
     logging.info(f'After LoRA application: {total_params:,} total, {trainable_params:,} trainable ({100 * trainable_params / total_params:.2f}%)')
-    
+
     if trainable_params == 0:
         raise RuntimeError("No trainable parameters found! LoRA adapters may not be properly initialized.")
-    
-    # Set PEFT as model_transform (for checkpointing, but transformation already applied)
+
     asr_model.model_transform = lora
-    
-    # Setup trainer with PEFT as callback
-    trainer = pl.Trainer(**resolve_trainer_cfg(cfg.trainer), callbacks=[lora])
-    
-    # Setup experiment manager
-    exp_manager(trainer, cfg.get("exp_manager", None))
-    
+
+    trainer = pl.Trainer(**resolve_trainer_cfg(nemo_cfg.trainer), callbacks=[lora])
+    exp_manager(trainer, nemo_cfg.get("exp_manager", None))
     asr_model.set_trainer(trainer)
-    
-    # Setup data loaders
+
     logging.info('Setting up data loaders...')
-    cfg_dict = OmegaConf.to_container(cfg.model, resolve=True)
+    cfg_dict = OmegaConf.to_container(nemo_cfg.model, resolve=True)
     asr_model.setup_training_data(cfg_dict['train_ds'])
     asr_model.setup_multiple_validation_data(cfg_dict['validation_ds'])
-    
-    # Setup optimizer (now only LoRA parameters are trainable)
+
     logging.info('Setting up optimizer (only LoRA adapter parameters will be optimized)...')
-    asr_model.setup_optimization(cfg.model.optim)
-    
-    # Verify optimizer has correct parameters
+    asr_model.setup_optimization(nemo_cfg.model.optim)
+
     if hasattr(asr_model, '_optimizer') and asr_model._optimizer is not None:
         opt_params = sum(len(g['params']) for g in asr_model._optimizer.param_groups)
         opt_elements = sum(p.numel() for g in asr_model._optimizer.param_groups for p in g['params'])
         logging.info(f'Optimizer has {opt_params} parameter groups with {opt_elements:,} total parameters')
         if opt_elements != trainable_params:
             logging.warning(f'Optimizer parameter count ({opt_elements:,}) does not match trainable parameters ({trainable_params:,})!')
-    
-    # Setup SpecAug
-    if hasattr(cfg.model, 'spec_augment') and cfg.model.spec_augment is not None:
+
+    if hasattr(nemo_cfg.model, 'spec_augment') and nemo_cfg.model.spec_augment is not None:
         logging.info('Setting up SpecAug...')
-        asr_model.spec_augment = instantiate(cfg.model.spec_augment)
-    
-    # Start training
-    # PEFT will be applied automatically by ModelTransform callback when training starts
+        asr_model.spec_augment = instantiate(nemo_cfg.model.spec_augment)
+
     logging.info('Starting PEFT training (Lightning callback mode)...')
     logging.info('PEFT will be applied automatically when training starts (after checkpoint loading)')
     trainer.fit(asr_model)
-    
+
     logging.info('PEFT training completed!')
+
+    # --- Test Evaluation ---
+    if hasattr(cfg, 'test_manifest') and cfg.test_manifest:
+        if not os.path.exists(cfg.test_manifest):
+            logging.warning(f"Test manifest not found: {cfg.test_manifest}")
+        else:
+            logging.info(f"Running evaluation on test set: {cfg.test_manifest}")
+            test_ds = {
+                'manifest_filepath': cfg.test_manifest,
+                'sample_rate': cfg.model.sample_rate,
+                'batch_size': cfg.training.batch_size,
+                'shuffle': False,
+                'use_start_end_token': False,
+                'num_workers': cfg.training.num_workers,
+                'pin_memory': True,
+            }
+            asr_model.setup_test_data(test_ds)
+            test_results = trainer.test(asr_model)
+            logging.info(f"Test results: {test_results}")
+
+            # Log to Weights & Biases if enabled
+            if cfg.logging.use_wandb:
+                try:
+                    import wandb
+                    wandb_run = wandb.run if wandb.run else wandb.init(project=cfg.logging.wandb_project, name=cfg.output.experiment_name)
+                    if isinstance(test_results, list) and len(test_results) > 0:
+                        test_metrics = test_results[0]
+                        # Log all test metrics
+                        wandb_run.log({f"test_{k}": v for k, v in test_metrics.items()})
+                        # Specifically log test_wer to summary (appears in run summary table)
+                        if 'test_wer' in test_metrics:
+                            wandb_run.summary['test_wer'] = test_metrics['test_wer']
+                            wandb_run.summary['test_wer_percent'] = test_metrics['test_wer'] * 100
+                        logging.info("Logged test results to Weights & Biases.")
+                        if 'test_wer' in test_metrics:
+                            logging.info(f"Test WER: {test_metrics['test_wer']:.4f} ({test_metrics['test_wer']*100:.2f}%)")
+                except ImportError:
+                    logging.warning("wandb is not installed. Unable to log test results to Weights & Biases.")
+                except Exception as e:
+                    logging.warning(f"Failed to log test results to wandb: {e}")
 
 
 if __name__ == '__main__':

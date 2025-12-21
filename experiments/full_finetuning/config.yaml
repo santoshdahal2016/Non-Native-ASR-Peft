@@ -10,6 +10,7 @@ model:
 data:
   train_manifest: "/mnt/diyo_data/datasets/common_accent/train_manifest.json"
   val_manifest: "/mnt/diyo_data/datasets/common_accent/val_manifest.json"
+  test_manifest: "/mnt/diyo_data/datasets/librispeechData/manifest/test_clean_manifest.json"
   sample_rate: 16000
   num_workers: 4
   pin_memory: true
@@ -36,7 +37,7 @@ output:
 logging:
   use_wandb: true
   wandb_project: "selective_lora"
-  experiment_name: "full_finetuning_svarah"
+  experiment_name: "full_finetuning"
 
 # Trainer settings
 trainer:
