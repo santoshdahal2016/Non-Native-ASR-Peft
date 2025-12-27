@@ -1,0 +1,50 @@
+# Configuration for Phoneme CTC Conformer Training
+# =================================================
+
+# Data Configuration
+# ------------------
+train_manifest: /home/diyogpu1/experiments/accentedasr/experiments/ctc_phoneme_conformer/phoneme_ctc_output/train_phoneme_manifest.json
+val_manifest: /home/diyogpu1/experiments/accentedasr/experiments/ctc_phoneme_conformer/phoneme_ctc_output/val_phoneme_manifest.json
+test_manifest: /home/diyogpu1/experiments/accentedasr/experiments/ctc_phoneme_conformer/phoneme_ctc_output/test_phoneme_manifest.json
+output_dir: ./phoneme_ctc_output
+tokenizer_dir: ./phoneme_ctc_output/tokenizer
+
+# Model Configuration
+# -------------------
+sample_rate: 16000
+
+# Training Configuration
+# ----------------------
+training:
+  batch_size: 16
+  learning_rate: 1e-3
+  max_epochs: 25
+  num_workers: 8
+  # val_split is not needed when using separate train/val manifests
+
+# Hardware Configuration
+# ----------------------
+hardware:
+  devices: 1  # Number of GPUs (-1 for all available)
+  precision: "32"  # Training precision: "16", "32", or "bf16"
+
+# Optimizer Configuration
+# ----------------------
+optimizer:
+  name: adam
+  weight_decay: 1e-5
+  betas: [0.9, 0.999]
+
+# Scheduler Configuration
+# -----------------------
+scheduler:
+  name: CosineAnnealing
+  warmup_ratio: 0.1
+  min_lr: 1e-6
+
+# Data Augmentation
+# ----------------
+data_augmentation:
+  max_duration: 20.0  # Maximum audio duration in seconds
+  min_duration: 0.1   # Minimum audio duration in seconds
+

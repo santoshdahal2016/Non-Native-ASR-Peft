@@ -1,0 +1,83 @@
+# Configuration for LDA-Guided LoRA Adaptation
+# ============================================
+
+# Model Configuration
+# -------------------
+model:
+  path: /home/diyogpu1/experiments/accentedasr/models/stt_en_conformer_ctc_small.nemo
+  sample_rate: 16000
+  frozen_layers: [1, 2, 3, 4, 5, 6]  # Layers to freeze (preserve native phoneme geometry)
+  trainable_layers: [7, 8, 9,10,11,12,13,14,15]  # Layers where LoRA adapters will be added
+
+# Phoneme Cluster Computation (Offline, Pre-computed)
+# ----------------------------------------------------
+# These centroids are computed from NATIVE speech (LibriSpeech) using
+# calculate_phoneme_cluster_offline.py. They represent "ideal" native
+# pronunciation in embedding space and serve as reference points for
+# correcting non-native pronunciations.
+phoneme_clusters:
+  phoneme_labels_dir: /home/diyogpu1/experiments/accentedasr/experiments/ctc_phoneme_conformer/phoneme_labels
+  extraction_layers: [5, 6]  # Layers to extract embeddings from for centroid computation
+  output_path: ./phoneme_centroids.pt  # Path to save computed centroids
+  min_samples_per_phoneme: 10  # Minimum number of samples required per phoneme
+
+# Phoneme CTC Model (for generating labels during training)
+# ---------------------------------------------------------
+# This model is used to generate frame-level phoneme labels for TRAINING DATA
+# on-the-fly during training. This allows:
+# - Training on non-native accented speech (e.g., Common Accent dataset)
+# - Comparing non-native embeddings to native centroids (computed from LibriSpeech)
+# - No need to pre-compute phoneme labels for training data
+phoneme_ctc_model:
+  path: /home/diyogpu1/experiments/accentedasr/experiments/ctc_phoneme_conformer/phoneme_ctc_output/phoneme_ctc_model_epoch24.nemo
+  # This model generates phoneme labels for training data on-the-fly
+  # Training data can be non-native accented speech
+  # Labels are used to align embeddings and compute LDA scores vs native centroids
+
+# LoRA Configuration
+# ------------------
+lora:
+  rank: 8  # LoRA rank (r)
+  alpha: 16  # LoRA alpha (scaling factor)
+  dropout: 0.1  # LoRA dropout
+  target_modules: ["self_attn", "feed_forward"]  # Modules to apply LoRA to
+
+# Training Configuration
+# ----------------------
+training:
+  train_manifest: /mnt/diyo_data/datasets/common_accent/train_manifest.json  # Path to training manifest (JSONL format)
+  val_manifest: /mnt/diyo_data/datasets/common_accent/val_manifest.json  # Path to validation manifest (JSONL format)
+  batch_size: 16
+  learning_rate: 1e-4
+  max_epochs: 10
+  num_workers: 8
+  gradient_clip_val: 1.0
+  
+  # Loss weights
+  ctc_loss_weight: 1.0
+  residual_loss_weight: 0.5  # Lambda weight for residual loss
+  
+  # LDA threshold for identifying confusing frames
+  lda_threshold: 0.5  # Frames with LDA score below this are considered confusing
+
+# Hardware Configuration
+# ----------------------
+hardware:
+  device: cuda  # cuda or cpu
+  precision: 32  # Training precision: 16, 32, or bf16
+
+# Output Configuration
+# --------------------
+output:
+  output_dir: ./output
+  checkpoint_dir: ./checkpoints
+  log_dir: ./logs
+
+# Logging Configuration
+# ----------------------
+logging:
+  use_wandb: true  # Set to true to enable Weights & Biases logging
+  wandb_project: selective_lora  # W&B project name
+  experiment_name: lda_lora_conformer  # Experiment name for W&B
+  log_every_n_steps: 10  # Log metrics every N training steps
+

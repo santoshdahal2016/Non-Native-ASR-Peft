@@ -287,3 +287,7 @@ experiments/*/nemo_experiments*/**
 !experiments/*/nemo_experiments*/README.md
 
 mope_lora_experiments
+
+# CTC Phoneme Conformer outputs
+experiments/ctc_phoneme_conformer/phoneme_ctc_output
+experiments/ctc_phoneme_conformer/phoneme_labels
